@@ -35,17 +35,6 @@ Connect OpenAI through OpenCode if it is not already connected:
 Select OpenAI and authenticate with ChatGPT/Codex OAuth. Restart OpenCode after
 installing or changing the package version.
 
-For local development, load the repository directly instead:
-
-```jsonc
-{
-  "plugins": ["/absolute/path/to/opencode-imagen/dist/index.js"],
-}
-```
-
-OpenCode imports local files directly, so run `bun install` and `bun run build`
-in the cloned repository first.
-
 ## Use
 
 Ask any agent to use the `imagen` tool. For example:
@@ -90,8 +79,20 @@ tool output.
 
 ## Development
 
+For local development, load the repository directly:
+
+```jsonc
+{
+  "plugins": ["/absolute/path/to/opencode-imagen/dist/index.js"],
+}
+```
+
+OpenCode imports local files directly, so install dependencies and build the
+plugin first:
+
 ```sh
 bun install
+bun run build
 bun run check
 npm pack --dry-run
 ```
