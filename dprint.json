@@ -1,0 +1,40 @@
+{
+  "$schema": "https://dprint.dev/schemas/v0.json",
+  "incremental": true,
+  "indentWidth": 4,
+  "lineWidth": 80,
+  "useTabs": true,
+  "newLineKind": "lf",
+  "typescript": {
+    "semiColons": "prefer",
+    "quoteStyle": "preferSingle",
+    "quoteProps": "preserve",
+    "trailingCommas": "never",
+    "operatorPosition": "maintain",
+    "useBraces": "maintain",
+    "arrowFunction.useParentheses": "force",
+    "functionExpression.spaceAfterFunctionKeyword": true,
+    "module.sortImportDeclarations": "caseInsensitive",
+    "module.sortExportDeclarations": "caseInsensitive",
+    "importDeclaration.sortNamedImports": "caseInsensitive",
+    "exportDeclaration.sortNamedExports": "caseInsensitive"
+  },
+  "json": {
+    "indentWidth": 2,
+    "useTabs": false
+  },
+  "includes": ["**/*.{ts,js,json,jsonc,yaml,yml,toml}"],
+  "excludes": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/*.tsbuildinfo",
+    "**/*.md",
+    "bun.lock"
+  ],
+  "plugins": [
+    "https://plugins.dprint.dev/typescript-0.95.15.wasm",
+    "https://plugins.dprint.dev/json-0.21.3.wasm",
+    "https://plugins.dprint.dev/toml-0.7.0.wasm",
+    "https://plugins.dprint.dev/g-plane/pretty_yaml-v0.6.0.wasm"
+  ]
+}
