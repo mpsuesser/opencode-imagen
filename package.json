@@ -2,11 +2,11 @@
   "$schema": "https://www.schemastore.org/package.json",
   "name": "opencode-imagen",
   "version": "0.1.0",
-  "description": "OpenCode V2 plugin for GPT Image 2 generation through ChatGPT/Codex OAuth.",
+  "description": "OpenCode V2 plugin for GPT Image 2.5 Flare generation through ChatGPT/Codex OAuth.",
   "keywords": [
     "opencode",
     "opencode-plugin",
-    "gpt-image-2",
+    "gpt-image-2.5-flare",
     "image-generation",
     "openai",
     "codex",
@@ -52,15 +52,15 @@
     "typecheck": "tsc --noEmit --checkers 1 -p tsconfig.json"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.0.0-beta.101",
-    "@opencode-ai/plugin": "0.0.0-next-17444",
-    "@opencode-ai/schema": "0.0.0-next-17444",
-    "effect": "4.0.0-beta.101"
+    "@effect/platform-bun": "4.0.0-beta.107",
+    "@opencode-ai/plugin": "0.0.0-beta-17595",
+    "@opencode-ai/schema": "0.0.0-beta-17595",
+    "effect": "4.0.0-beta.107"
   },
   "devDependencies": {
     "@effect/language-service": "0.87.2",
-    "@effect/platform-node": "4.0.0-beta.101",
-    "@effect/vitest": "4.0.0-beta.101",
+    "@effect/platform-node": "4.0.0-beta.107",
+    "@effect/vitest": "4.0.0-beta.107",
     "@foldkit/oxlint-plugin": "0.6.0",
     "@mpsuesser/oxlint-plugin-effect": "0.4.2",
     "@oxlint/plugins": "1.78.0",

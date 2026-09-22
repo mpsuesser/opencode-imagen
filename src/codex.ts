@@ -7,12 +7,14 @@ import * as Option from 'effect/Option';
 import * as Redacted from 'effect/Redacted';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
+import * as SchemaIssue from 'effect/SchemaIssue';
 import * as Str from 'effect/String';
 import { HttpClient, HttpClientRequest } from 'effect/unstable/http';
 
 import {
 	CodexImageError,
 	type ImageBackground,
+	imageModel,
 	type ImageOutputFormat,
 	type ImageQuality,
 	type ImageSize,
@@ -21,7 +23,6 @@ import {
 } from './domain.js';
 
 const CODEX_RESPONSES_URL = 'https://chatgpt.com/backend-api/codex/responses';
-const IMAGE_MODEL = 'gpt-image-2';
 
 class CodexAuth extends Schema.Class<CodexAuth>('CodexAuth')({
 	chatgpt_account_id: Schema.OptionFromOptionalKey(Schema.String)
@@ -34,21 +35,42 @@ class CodexClaims extends Schema.Class<CodexClaims>('CodexClaims')({
 class CodexEventFailure extends Schema.Class<CodexEventFailure>(
 	'CodexEventFailure'
 )({
-	message: Schema.optionalKey(Schema.NullOr(Schema.String))
+	message: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	code: Schema.optionalKey(Schema.NullOr(Schema.String))
+}) {}
+
+class CodexHttpFailure
+	extends Schema.Class<CodexHttpFailure>('CodexHttpFailure')({
+		error: Schema.OptionFromOptionalKey(CodexEventFailure)
+	})
+{}
+
+class CodexOutputContent
+	extends Schema.Class<CodexOutputContent>('CodexOutputContent')({
+		type: Schema.String,
+		text: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		refusal: Schema.optionalKey(Schema.NullOr(Schema.String))
+	})
+{}
+
+class CodexEventItem extends Schema.Class<CodexEventItem>('CodexEventItem')({
+	type: Schema.String,
+	status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	error: Schema.optionalKey(Schema.NullOr(CodexEventFailure)),
+	content: Schema.optionalKey(
+		Schema.NullOr(Schema.Array(CodexOutputContent))
+	),
+	id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	result: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	revised_prompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	revisedPrompt: Schema.optionalKey(Schema.NullOr(Schema.String))
 }) {}
 
 class CodexEventResponse extends Schema.Class<CodexEventResponse>(
 	'CodexEventResponse'
 )({
-	error: Schema.optionalKey(Schema.NullOr(CodexEventFailure))
-}) {}
-
-class CodexEventItem extends Schema.Class<CodexEventItem>('CodexEventItem')({
-	type: Schema.String,
-	id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	result: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	revised_prompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	revisedPrompt: Schema.optionalKey(Schema.NullOr(Schema.String))
+	error: Schema.optionalKey(Schema.NullOr(CodexEventFailure)),
+	output: Schema.OptionFromOptionalKey(Schema.Array(CodexEventItem))
 }) {}
 
 class CodexEvent extends Schema.Class<CodexEvent>('CodexEvent')({
@@ -81,7 +103,7 @@ class UserInput extends Schema.Class<UserInput>('UserInput')({
 class ImageTool extends Schema.Class<ImageTool>('ImageTool')({
 	type: Schema.Literal('image_generation'),
 	background: Schema.String,
-	model: Schema.Literal(IMAGE_MODEL),
+	model: Schema.Literal(imageModel),
 	moderation: Schema.Literal('auto'),
 	output_compression: Schema.Number,
 	output_format: Schema.String,
@@ -143,21 +165,73 @@ const decodeEventJson = Schema.decodeUnknownEffect(
 const encodeRequestJson = Schema.encodeEffect(
 	Schema.fromJsonString(CodexRequest)
 );
+const formatSafeIssue = SchemaIssue.makeFormatterStandardSchemaV1({
+	leafHook: ({ _tag: tag }) => tag
+});
+const encodeSafeIssue = Schema.encodeSync(
+	Schema.fromJsonString(Schema.Unknown)
+);
 
 const eventMessage = (event: CodexEvent): string =>
 	pipe(
 		Option.fromNullishOr(event.message),
 		Option.orElse(() => Option.fromNullishOr(event.code)),
-		Option.getOrElse(() => 'Codex image generation failed.')
+		Option.getOrElse(() => 'Codex image generation failed.'),
+		Str.slice(0, 500)
 	);
 
 const failedResponseMessage = (event: CodexEvent): string =>
 	pipe(
 		Option.fromNullishOr(event.response),
 		Option.flatMap((response) => Option.fromNullishOr(response.error)),
-		Option.flatMap((error) => Option.fromNullishOr(error.message)),
+		Option.flatMap((error) => failureDetail(error)),
 		Option.getOrElse(() => 'Codex image generation failed.')
 	);
+
+const failureDetail = (error: CodexEventFailure): Option.Option<string> =>
+	pipe(
+		[error.code, error.message],
+		Arr.flatMap((value) => Option.toArray(Option.fromNullishOr(value))),
+		Arr.filter(Str.isNonEmpty),
+		Arr.join(': '),
+		Option.liftPredicate(Str.isNonEmpty),
+		Option.map(Str.slice(0, 500))
+	);
+
+const providerExplanation = (items: ReadonlyArray<CodexEventItem>): string => {
+	const failure = pipe(
+		items,
+		Arr.flatMap((item) =>
+			Option.toArray(
+				Option.flatMap(Option.fromNullishOr(item.error), failureDetail)
+			)
+		),
+		Arr.head,
+		Option.map((message) => ` Provider error: ${message}`)
+	);
+	const explanation = pipe(
+		items,
+		Arr.filter((item) => item.type === 'message'),
+		Arr.flatMap((item) =>
+			Option.getOrElse(Option.fromNullishOr(item.content), () => [])
+		),
+		Arr.flatMap((content) =>
+			Option.toArray(
+				Option.orElse(Option.fromNullishOr(content.refusal), () =>
+					Option.fromNullishOr(content.text))
+			)
+		),
+		Arr.findFirst(Str.isNonEmpty),
+		Option.map((message) =>
+			` Dispatcher message: ${Str.slice(0, 500)(message)}`
+		)
+	);
+	return pipe(
+		failure,
+		Option.orElse(() => explanation),
+		Option.getOrElse(() => ' The provider supplied no failure reason.')
+	);
+};
 
 const dataPayload = (frame: string): Result.Result<string, void> =>
 	pipe(
@@ -191,7 +265,9 @@ export const parseCodexImageResponse = Effect.fn(
 	).pipe(
 		Effect.mapError((cause) =>
 			new CodexImageError({
-				message: 'Codex returned an invalid SSE event.',
+				message: `Codex returned an invalid SSE event: ${
+					encodeSafeIssue(formatSafeIssue(cause.issue))
+				}`,
 				cause: Option.some(cause)
 			})
 		)
@@ -199,7 +275,9 @@ export const parseCodexImageResponse = Effect.fn(
 
 	const failed = Arr.findFirst(
 		events,
-		(event) => event.type === 'error' || event.type === 'response.failed'
+		(event) =>
+			event.type === 'error' || event.type === 'response.failed'
+			|| event.type === 'response.incomplete'
 	);
 	if (Option.isSome(failed)) {
 		return yield* Effect.fail(
@@ -209,6 +287,10 @@ export const parseCodexImageResponse = Effect.fn(
 						'response.failed',
 						() => failedResponseMessage(failed.value)
 					),
+					Match.when(
+						'response.incomplete',
+						() => 'Codex image generation was incomplete.'
+					),
 					Match.orElse(() => eventMessage(failed.value))
 				),
 				cause: Option.none()
@@ -216,19 +298,83 @@ export const parseCodexImageResponse = Effect.fn(
 		);
 	}
 
-	const item = pipe(
+	const responseItems = pipe(
 		events,
-		Arr.findFirst((event) =>
-			event.type === 'response.output_item.done'
-			&& Option.exists(Option.fromNullishOr(event.item), (value) =>
-				value.type === 'image_generation_call')
-		),
-		Option.flatMap((event) => Option.fromNullishOr(event.item))
+		Arr.filter((event) => event.type === 'response.completed'),
+		Arr.flatMap((event) =>
+			pipe(
+				Option.fromNullishOr(event.response),
+				Option.flatMap((response) => response.output),
+				Option.getOrElse(() => [])
+			)
+		)
+	);
+	const outputItems = pipe(
+		responseItems,
+		Arr.appendAll(pipe(
+			events,
+			Arr.filter((event) => event.type === 'response.output_item.done'),
+			Arr.flatMap((event) =>
+				Option.toArray(Option.fromNullishOr(event.item))
+			)
+		))
+	);
+	const completedItems = Arr.filter(
+		outputItems,
+		(value) => value.type === 'image_generation_call'
+	);
+	yield* Effect.logInfo('Codex image response received').pipe(
+		Effect.annotateLogs({
+			imageModel,
+			imageCalls: Arr.length(completedItems),
+			completedResponseImages: Arr.length(Arr.filter(
+				responseItems,
+				(value) =>
+					value.type === 'image_generation_call'
+					&& Option.exists(
+						Option.fromNullishOr(value.result),
+						Str.isNonEmpty
+					)
+			)),
+			imageCallsWithoutData: Arr.length(Arr.filter(
+				completedItems,
+				(value) =>
+					!Option.exists(
+						Option.fromNullishOr(value.result),
+						Str.isNonEmpty
+					)
+			))
+		})
+	);
+	const item = Arr.findFirst(
+		completedItems,
+		(value) =>
+			Option.exists(Option.fromNullishOr(value.result), Str.isNonEmpty)
+			&& !Option.exists(
+				Option.fromNullishOr(value.status),
+				(status) => status !== 'completed'
+			)
 	);
 	if (Option.isNone(item)) {
 		return yield* Effect.fail(
 			new CodexImageError({
-				message: 'Codex returned no image generation result.',
+				message: Arr.match(completedItems, {
+					onEmpty: () => 'Codex returned no image generation result.',
+					onNonEmpty: (items) =>
+						`Codex returned no usable image data (statuses: ${
+							pipe(
+								items,
+								Arr.map((value) =>
+									Option.getOrElse(
+										Option.fromNullishOr(value.status),
+										() => 'unspecified'
+									)
+								),
+								Arr.dedupe,
+								Arr.join(', ')
+							)
+						}).`
+				}) + providerExplanation(outputItems),
 				cause: Option.none()
 			})
 		);
@@ -346,7 +492,7 @@ export const buildCodexRequest = (options: RequestOptions): CodexRequest => {
 			new ImageTool({
 				type: 'image_generation',
 				background: options.background,
-				model: IMAGE_MODEL,
+				model: imageModel,
 				moderation: 'auto',
 				output_compression: 100,
 				output_format: options.outputFormat,
@@ -410,10 +556,21 @@ export const generateWithCodex = Effect.fn('Codex.generate')(function* (
 		)
 	);
 	if (response.status < 200 || response.status >= 300) {
+		const detail = pipe(
+			Schema.decodeUnknownOption(Schema.fromJsonString(CodexHttpFailure))(
+				responseBody
+			),
+			Option.flatMap((failure) => failure.error),
+			Option.flatMap(failureDetail),
+			Option.match({
+				onNone: () => '',
+				onSome: (message) => `: ${message}`
+			})
+		);
 		return yield* Effect.fail(
 			new CodexImageError({
 				message:
-					`Codex image request failed (${response.status}): ${responseBody}`,
+					`Codex image request failed (${response.status})${detail}`,
 				cause: Option.none()
 			})
 		);

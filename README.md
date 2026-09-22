@@ -1,6 +1,6 @@
 # OpenCode Imagen
 
-Generate and edit images with OpenAI GPT Image 2 from any OpenCode V2 agent.
+Generate and edit images with OpenAI GPT Image 2.5 Flare from any OpenCode V2 agent.
 The plugin reuses OpenCode's existing ChatGPT/Codex OAuth connection, so it
 does not require a separate OpenAI API key.
 
@@ -50,7 +50,7 @@ The tool accepts:
 | --- | --- | --- |
 | `prompt` | Non-empty image description | Required |
 | `size` | `auto`, `1024x1024`, `1536x1024`, `1024x1536` | `auto` |
-| `quality` | `auto`, `low`, `medium`, `high` | `auto` |
+| `quality` | `auto`, `low`, `medium`, `high`, `xhigh`, `max` | `auto` |
 | `background` | `auto`, `opaque`, `transparent` | `auto` |
 | `outputFormat` | `png`, `webp`, `jpeg` | `png` |
 | `thinking` | `off`, `minimal`, `low`, `medium`, `high` | `low` |
@@ -70,12 +70,28 @@ already exists.
 2. OpenCode resolves that connection without exposing or reading credential
    storage directly.
 3. The plugin sends a typed Responses request to ChatGPT's Codex backend using
-   the native `image_generation` tool with `gpt-image-2`.
-4. Effect Schema decodes the OAuth token claims and Codex SSE events.
+   `gpt-5.5` as the dispatcher and the native `image_generation` tool with
+   `gpt-image-2.5-flare`.
+4. Effect Schema decodes the OAuth token claims and Codex SSE events. Final
+   image bytes are read from `response.completed.output`, with populated
+   `response.output_item.done` items as a fallback. Partial previews are never
+   saved as final images.
 5. Effect platform services write the returned image to disk.
 
 The access token is wrapped as `Redacted` and is never logged or returned in
 tool output.
+
+The image model identifier and quality levels are documented in OpenAI's
+[GPT Image 2.5 Flare model card](https://developers.openai.com/api/docs/models/gpt-image-2.5-flare).
+Its default snapshot is `gpt-image-2.5-flare-2026-09-08`. The Responses API
+[streaming example](https://developers.openai.com/api/docs/guides/image-generation#streaming)
+reads final image data from `response.completed.output`.
+
+Failed image calls report their status and a bounded provider error code/message
+when supplied. If only dispatcher text accompanies the failure, it is labeled
+`Dispatcher message`; that text is not a structured moderation or service error
+code. Missing explanations remain explicit. Logs contain image-result counts
+and error tags, not image bytes, prompts, credentials, or raw error objects.
 
 ## Development
 
@@ -83,12 +99,15 @@ For local development, load the repository directly:
 
 ```jsonc
 {
-  "plugins": ["/absolute/path/to/opencode-imagen/dist/index.js"],
+  "plugins": ["/absolute/path/to/opencode-imagen/dist"],
 }
 ```
 
-OpenCode imports local files directly, so install dependencies and build the
-plugin first:
+OpenCode `v0.0.0-beta-19157` requires configured local plugin paths to be
+directories and looks for `server` or `index` inside them. Use `dist`, which
+contains `index.js`; a direct file path is rejected, and the repository root
+is skipped because local directory discovery does not use package exports.
+Install dependencies and build the plugin first:
 
 ```sh
 bun install
@@ -96,6 +115,27 @@ bun run build
 bun run check
 npm pack --dry-run
 ```
+
+After rebuilding, touch the watched configuration that contains the local
+plugin entry to trigger a reload without restarting the shared service:
+
+```sh
+touch ~/.config/opencode/opencode.jsonc
+```
+
+This hot reload was verified with the installed OpenCode V2 service. Changes
+affect subsequent model requests; an in-flight request retains its captured
+tool implementation. If an unwatched local dependency stays cached, restart
+the service with `opencode2 service restart` when active work has finished.
+
+Verify activation for the session's actual working directory:
+
+```sh
+opencode2 api get '/api/plugin?location[directory]=/path/to/project'
+```
+
+Look for `opencode-imagen` with `state.status` set to `active`. The `imagen`
+tool should then be available to agents in that location.
 
 The completion gate runs strict TypeScript with the Effect language service,
 Oxlint with Effect-specific rules, Vitest, dprint, and the publish build.

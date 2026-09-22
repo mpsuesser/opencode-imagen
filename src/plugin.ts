@@ -10,6 +10,8 @@ import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import * as P from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
+import * as Schema from 'effect/Schema';
+import * as Str from 'effect/String';
 
 import {
 	accountIdFromAccessToken,
@@ -23,6 +25,7 @@ import {
 	GenerateImageInput,
 	GenerateImageOutput,
 	type ImageBackground,
+	imageModel,
 	type ImageOutputFormat,
 	type ImageQuality,
 	type ImageSize,
@@ -48,11 +51,11 @@ const defaultQuality: ImageQuality = 'auto';
 const defaultBackground: ImageBackground = 'auto';
 const defaultOutputFormat: ImageOutputFormat = 'png';
 const defaultThinking: ThinkingEffort = 'low';
+const decodePrompt = Schema.decodeUnknownEffect(Schema.NonEmptyString);
 
 const toToolError = (error: unknown): Tool.Error =>
 	new Tool.Error({
-		message: P.isError(error) ? error.message : 'Image generation failed.',
-		error
+		message: P.isError(error) ? error.message : 'Image generation failed.'
 	});
 
 /** OpenCode V2 plugin that registers the `imagen` image-generation tool. */
@@ -63,12 +66,13 @@ export const ImagenPlugin = Plugin.define({
 			tools.add({
 				name: 'imagen',
 				description:
-					'Generate or edit an image with GPT Image 2 using the active OpenAI ChatGPT/Codex OAuth connection. Saves the image to disk and returns it as file content.',
+					'Generate or edit an image with GPT Image 2.5 Flare using the active OpenAI ChatGPT/Codex OAuth connection. Saves the image to disk and returns it as file content.',
 				input: GenerateImageInput,
 				output: GenerateImageOutput,
 				options: { codemode: false },
 				execute: Effect.fn('ImagenTool.execute')(
 					function* (input, toolContext) {
+						const prompt = yield* decodePrompt(input.prompt);
 						const size = Option.getOrElse(
 							Option.fromNullishOr(input.size),
 							() => defaultSize
@@ -146,9 +150,12 @@ export const ImagenPlugin = Plugin.define({
 						);
 						const sessionId = yield* makeRequestId();
 						const references = yield* Effect.forEach(
-							Option.getOrElse(
-								Option.fromNullishOr(input.referencePaths),
-								() => []
+							Arr.filter(
+								Option.getOrElse(
+									Option.fromNullishOr(input.referencePaths),
+									() => []
+								),
+								Str.isNonEmpty
 							),
 							(path) =>
 								readReferenceImage(path).pipe(
@@ -166,11 +173,12 @@ export const ImagenPlugin = Plugin.define({
 							thinking,
 							content: Arr.prepend(
 								references,
-								inputText(input.prompt)
+								inputText(prompt)
 							)
 						});
 						yield* toolContext.progress({
-							message: 'Generating image with OpenAI GPT Image 2'
+							message:
+								'Generating image with OpenAI GPT Image 2.5 Flare'
 						});
 						const image = yield* generateWithCodex({
 							accessToken,
@@ -179,7 +187,10 @@ export const ImagenPlugin = Plugin.define({
 							sessionId
 						});
 						const outputPath = yield* resolveOutputPath(
-							Option.fromNullishOr(input.outputPath),
+							Option.filter(
+								Option.fromNullishOr(input.outputPath),
+								Str.isNonEmpty
+							),
 							image.id,
 							outputFormat
 						);
@@ -198,7 +209,7 @@ export const ImagenPlugin = Plugin.define({
 									mimeType,
 									provider: 'openai',
 									responseModel: 'gpt-5.5',
-									imageModel: 'gpt-image-2'
+									imageModel
 								}),
 								onSome: (revisedPrompt) => ({
 									imageId: image.id,
@@ -207,7 +218,7 @@ export const ImagenPlugin = Plugin.define({
 									revisedPrompt,
 									provider: 'openai',
 									responseModel: 'gpt-5.5',
-									imageModel: 'gpt-image-2'
+									imageModel
 								})
 							}
 						);
@@ -229,17 +240,17 @@ export const ImagenPlugin = Plugin.define({
 							metadata: {
 								imageId: image.id,
 								savedPath,
-								model: 'gpt-image-2'
+								model: imageModel
 							}
 						};
 					},
 					(effect) =>
 						effect.pipe(
-							Effect.tapError((error) =>
+							Effect.tapError(({ _tag: errorTag }) =>
 								Effect.logError(
-									'OpenCode Imagen tool execution failed',
-									error
+									'OpenCode Imagen tool execution failed'
 								)
+									.pipe(Effect.annotateLogs({ errorTag }))
 							),
 							Effect.mapError(toToolError),
 							Effect.provide(runtimeLayer)
