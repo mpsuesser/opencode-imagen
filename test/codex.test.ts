@@ -18,15 +18,14 @@ import {
 const token = (payload: string): Redacted.Redacted<string> =>
 	Redacted.make(`header.${Encoding.encodeBase64Url(payload)}.signature`);
 
-it.effect('extracts the ChatGPT account ID from an OAuth token', () =>
-	Effect.gen(function* () {
-		const accountId = yield* accountIdFromAccessToken(
-			token(
-				'{"https://api.openai.com/auth":{"chatgpt_account_id":"account-123"}}'
-			)
-		);
-		expect(accountId).toBe('account-123');
-	}));
+it('extracts the ChatGPT account ID from an OAuth token', () => {
+	const accountId = accountIdFromAccessToken(
+		token(
+			'{"https://api.openai.com/auth":{"chatgpt_account_id":"account-123"}}'
+		)
+	);
+	expect(accountId).toEqual(Option.some('account-123'));
+});
 
 it.effect('extracts an image from Codex SSE', () =>
 	Effect.gen(function* () {
@@ -151,8 +150,9 @@ class ImageToolRequest
 {}
 
 const sampleRequest = {
+	url: 'https://chatgpt.com/backend-api/codex/responses' as const,
 	accessToken: Redacted.make('test-token'),
-	accountId: 'account-test',
+	accountId: Option.some('account-test'),
 	sessionId: 'session-test',
 	request: buildCodexRequest({
 		responseModel: 'gpt-5.5',
@@ -174,9 +174,15 @@ it.effect('sends Flare in the image tool and decodes the final HTTP SSE result',
 					'https://chatgpt.com/backend-api/codex/responses'
 				);
 				expect(request.headers.authorization).toBe('Bearer test-token');
+				expect(request.headers['chatgpt-account-id']).toBe(
+					'account-test'
+				);
 				const serialized = yield* Match.value(request.body).pipe(
-					Match.tag('Uint8Array', (body) =>
-						Effect.succeed(new TextDecoder().decode(body.body))),
+					Match.tag(
+						'Uint8Array',
+						(body) =>
+							Effect.succeed(new TextDecoder().decode(body.body))
+					),
 					Match.orElse(() =>
 						Effect.die('Expected a serialized JSON request')
 					)
@@ -203,6 +209,32 @@ it.effect('sends Flare in the image tool and decodes the final HTTP SSE result',
 		);
 		expect(image.id).toBe('image-http');
 		expect(image.base64).toBe('aGVsbG8=');
+	}));
+
+it.effect('sends bearer authentication without an account header for encrypted claims', () =>
+	Effect.gen(function* () {
+		const client = HttpClient.make((request) =>
+			Effect.sync(() => {
+				expect(request.headers.authorization).toBe('Bearer test-token');
+				expect(request.headers).not.toHaveProperty(
+					'chatgpt-account-id'
+				);
+				expect(request.url).toBe('https://api.openai.com/v1/responses');
+				return HttpClientResponse.fromWeb(
+					request,
+					new Response(
+						'data: {"type":"response.completed","response":{"output":[{"type":"image_generation_call","id":"image-http","result":"aGVsbG8="}]}}\n\n',
+						{ headers: { 'content-type': 'text/event-stream' } }
+					)
+				);
+			})
+		);
+		const image = yield* generateWithCodex({
+			...sampleRequest,
+			url: 'https://api.openai.com/v1/responses',
+			accountId: Option.none()
+		}).pipe(Effect.provideService(HttpClient.HttpClient, client));
+		expect(image.id).toBe('image-http');
 	}));
 
 it.effect('returns only bounded provider fields from an HTTP failure', () =>

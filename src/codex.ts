@@ -18,14 +18,11 @@ import {
 	type ImageOutputFormat,
 	type ImageQuality,
 	type ImageSize,
-	InvalidAccessTokenError,
 	type ThinkingEffort
 } from './domain.js';
 
-const CODEX_RESPONSES_URL = 'https://chatgpt.com/backend-api/codex/responses';
-
 class CodexAuth extends Schema.Class<CodexAuth>('CodexAuth')({
-	chatgpt_account_id: Schema.OptionFromOptionalKey(Schema.String)
+	chatgpt_account_id: Schema.OptionFromOptionalKey(Schema.NonEmptyString)
 }) {}
 
 class CodexClaims extends Schema.Class<CodexClaims>('CodexClaims')({
@@ -156,7 +153,7 @@ export interface RequestOptions {
 	readonly content: ReadonlyArray<InputText | InputImage>;
 }
 
-const decodeClaimsJson = Schema.decodeUnknownEffect(
+const decodeClaimsJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(CodexClaims)
 );
 const decodeEventJson = Schema.decodeUnknownEffect(
@@ -414,60 +411,22 @@ export const parseCodexImageResponse = Effect.fn(
 	});
 });
 
-/** Reads the ChatGPT account identifier from a Codex OAuth access token. */
-export const accountIdFromAccessToken = Effect.fn(
-	'Codex.accountIdFromAccessToken'
-)(function* (accessToken: Redacted.Redacted<string>) {
-	const segments = Str.split('.')(Redacted.value(accessToken));
-	const payload = Arr.get(segments, 1);
-	const encoded = yield* Option.match(payload, {
-		onNone: () =>
-			Effect.fail(
-				new InvalidAccessTokenError({
-					message: 'The OpenAI OAuth access token is not a JWT.',
-					cause: Option.none()
-				})
-			),
-		onSome: Effect.succeed
-	});
-	const decoded = yield* Result.match(
-		Encoding.decodeBase64UrlString(encoded),
-		{
-			onFailure: (cause) =>
-				Effect.fail(
-					new InvalidAccessTokenError({
-						message:
-							'The OpenAI OAuth token payload is not valid base64url.',
-						cause: Option.some(cause)
-					})
-				),
-			onSuccess: Effect.succeed
-		}
+/**
+ * Reads an optional account-selection hint, not an authentication requirement.
+ * Tokens with opaque or encrypted claims are authenticated by OpenAI itself.
+ */
+export const accountIdFromAccessToken = (
+	accessToken: Redacted.Redacted<string>
+): Option.Option<string> =>
+	pipe(
+		Arr.get(Str.split('.')(Redacted.value(accessToken)), 1),
+		Option.flatMap((encoded) =>
+			Result.getSuccess(Encoding.decodeBase64UrlString(encoded))
+		),
+		Option.flatMap(decodeClaimsJson),
+		Option.flatMap((claims) => claims['https://api.openai.com/auth']),
+		Option.flatMap((auth) => auth.chatgpt_account_id)
 	);
-	const claims = yield* decodeClaimsJson(decoded).pipe(
-		Effect.mapError((cause) =>
-			new InvalidAccessTokenError({
-				message: 'The OpenAI OAuth token payload is invalid.',
-				cause: Option.some(cause)
-			})
-		)
-	);
-	return yield* pipe(
-		claims['https://api.openai.com/auth'],
-		Option.flatMap((auth) => auth.chatgpt_account_id),
-		Option.match({
-			onNone: () =>
-				Effect.fail(
-					new InvalidAccessTokenError({
-						message:
-							'The OpenAI OAuth token has no ChatGPT account identifier.',
-						cause: Option.none()
-					})
-				),
-			onSome: Effect.succeed
-		})
-	);
-});
 
 /** Builds the JSON body sent to the Codex Responses endpoint. */
 export const buildCodexRequest = (options: RequestOptions): CodexRequest => {
@@ -506,8 +465,11 @@ export const buildCodexRequest = (options: RequestOptions): CodexRequest => {
 };
 
 export interface GenerateRequest {
+	readonly url:
+		| 'https://api.openai.com/v1/responses'
+		| 'https://chatgpt.com/backend-api/codex/responses';
 	readonly accessToken: Redacted.Redacted<string>;
-	readonly accountId: string;
+	readonly accountId: Option.Option<string>;
 	readonly request: CodexRequest;
 	readonly sessionId: string;
 }
@@ -525,10 +487,9 @@ export const generateWithCodex = Effect.fn('Codex.generate')(function* (
 			})
 		)
 	);
-	const request = HttpClientRequest.post(CODEX_RESPONSES_URL).pipe(
+	const request = HttpClientRequest.post(input.url).pipe(
 		HttpClientRequest.setHeaders({
 			authorization: `Bearer ${Redacted.value(input.accessToken)}`,
-			'chatgpt-account-id': input.accountId,
 			originator: 'opencode-imagen',
 			'openai-beta': 'responses=experimental',
 			accept: 'text/event-stream',
@@ -537,7 +498,17 @@ export const generateWithCodex = Effect.fn('Codex.generate')(function* (
 			'x-client-request-id': input.sessionId,
 			'user-agent': 'opencode-imagen'
 		}),
-		HttpClientRequest.bodyText(body, 'application/json')
+		HttpClientRequest.bodyText(body, 'application/json'),
+		(baseRequest) =>
+			Option.match(input.accountId, {
+				onNone: () => baseRequest,
+				onSome: (accountId) =>
+					HttpClientRequest.setHeader(
+						baseRequest,
+						'chatgpt-account-id',
+						accountId
+					)
+			})
 	);
 	const response = yield* client.execute(request).pipe(
 		Effect.mapError((cause) =>

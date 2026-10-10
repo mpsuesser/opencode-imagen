@@ -14,12 +14,15 @@ import * as Schema from 'effect/Schema';
 import * as Str from 'effect/String';
 
 import {
-	accountIdFromAccessToken,
 	buildCodexRequest,
 	generateWithCodex,
 	inputImage,
 	inputText
 } from './codex.js';
+import {
+	accountIdFromCredential,
+	responsesUrlForMethod
+} from './credentials.js';
 import {
 	CredentialResolutionError,
 	GenerateImageInput,
@@ -121,14 +124,12 @@ export const ImagenPlugin = Plugin.define({
 									})
 								)
 							);
-						const accessToken = yield* pipe(
+						const oauthCredential = yield* pipe(
 							Option.fromNullishOr(credential),
 							Option.flatMap((value) =>
 								Match.value(value).pipe(
 									Match.when({ type: 'oauth' }, (oauth) =>
-										Option.some(
-											Redacted.make(oauth.access)
-										)),
+										Option.some(oauth)),
 									Match.orElse(() =>
 										Option.none()
 									)
@@ -145,8 +146,11 @@ export const ImagenPlugin = Plugin.define({
 								onSome: Effect.succeed
 							})
 						);
-						const accountId = yield* accountIdFromAccessToken(
-							accessToken
+						const accessToken = Redacted.make(
+							oauthCredential.access
+						);
+						const accountId = accountIdFromCredential(
+							oauthCredential
 						);
 						const sessionId = yield* makeRequestId();
 						const references = yield* Effect.forEach(
@@ -181,6 +185,9 @@ export const ImagenPlugin = Plugin.define({
 								'Generating image with OpenAI GPT Image 2.5 Flare'
 						});
 						const image = yield* generateWithCodex({
+							url: responsesUrlForMethod(
+								oauthCredential.methodID
+							),
 							accessToken,
 							accountId,
 							request,

@@ -89,14 +89,6 @@ export class CredentialResolutionError extends Schema.TaggedError<
 	cause: Schema.Defect()
 }) {}
 
-/** The Codex access token was malformed or lacked an account identifier. */
-export class InvalidAccessTokenError extends Schema.TaggedError<
-	InvalidAccessTokenError
->()('InvalidAccessTokenError', {
-	message: Schema.String,
-	cause: Schema.OptionFromOptionalKey(Schema.Defect())
-}) {}
-
 /** The Codex image request failed or returned an invalid response. */
 export class CodexImageError extends Schema.TaggedError<CodexImageError>()(
 	'CodexImageError',
@@ -129,7 +121,6 @@ export type ImagenError =
 	| MissingOpenAiConnectionError
 	| InvalidOpenAiCredentialError
 	| CredentialResolutionError
-	| InvalidAccessTokenError
 	| CodexImageError
 	| ReferenceImageError
 	| ImageWriteError;

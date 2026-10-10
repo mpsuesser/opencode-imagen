@@ -10,6 +10,13 @@ does not require a separate OpenAI API key.
 - An active OpenAI ChatGPT/Codex OAuth connection in OpenCode
 - A ChatGPT plan with Codex and image-generation access
 
+OpenCode's newer **Sign in with ChatGPT** (`chatgpt-token-sharing`) method
+authenticates successfully but currently rejects the `image_generation` tool
+with `subscription_sharing_unsupported_capability`. Reconnecting that same
+method does not grant image access. Legacy Codex OAuth uses a different endpoint;
+its image access still depends on the account. API-key generation is not currently
+implemented by this plugin.
+
 OpenCode's V2 plugin API is currently beta. This package pins the matching
 OpenCode SDK and Effect versions and will publish compatibility updates as the
 API changes.
@@ -69,10 +76,13 @@ already exists.
 1. The plugin asks OpenCode for the active `openai` connection.
 2. OpenCode resolves that connection without exposing or reading credential
    storage directly.
-3. The plugin sends a typed Responses request to ChatGPT's Codex backend using
+3. The plugin selects the public Responses endpoint for token-sharing OAuth or
+   ChatGPT's Codex backend for legacy OAuth, using
    `gpt-5.5` as the dispatcher and the native `image_generation` tool with
    `gpt-image-2.5-flare`.
-4. Effect Schema decodes the OAuth token claims and Codex SSE events. Final
+4. Account selection uses OpenCode's credential metadata first, then optional
+   token claims. Opaque or encrypted claims do not cause local authentication
+   failures; the provider authenticates the token. Effect Schema decodes SSE events. Final
    image bytes are read from `response.completed.output`, with populated
    `response.output_item.done` items as a fallback. Partial previews are never
    saved as final images.
