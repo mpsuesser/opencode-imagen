@@ -1,4 +1,4 @@
-import type { Credential } from '@opencode-ai/schema/credential';
+import type { Credential } from '@opencode/schema/credential';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Redacted from 'effect/Redacted';

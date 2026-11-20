@@ -1,0 +1,10 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "imagen",
+  "displayName": "Imagen",
+  "version": "0.1.0",
+  "description": "Generate and edit images with GPT Image 2.5 Flare through the local OpenCode service and its ChatGPT/Codex OAuth connection",
+  "author": { "name": "Marc Suesser" },
+  "license": "MIT",
+  "keywords": ["image-generation", "openai", "opencode"]
+}

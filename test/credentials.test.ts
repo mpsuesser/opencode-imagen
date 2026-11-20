@@ -1,5 +1,5 @@
 import { expect, it } from '@effect/vitest';
-import * as Encoding from 'effect/Encoding';
+import * as Base64Url from 'effect/encoding/Base64Url';
 import * as Option from 'effect/Option';
 
 import {
@@ -23,7 +23,7 @@ it.each(['chatgpt-browser', 'chatgpt-headless'])(
 );
 
 const token = (claims: string) =>
-	`header.${Encoding.encodeBase64Url(claims)}.signature`;
+	`header.${Base64Url.encode(claims)}.signature`;
 const access = token(
 	'{"https://api.openai.com/auth":{"chatgpt_account_id":"token-account"}}'
 );

@@ -6,7 +6,7 @@ does not require a separate OpenAI API key.
 
 ## Requirements
 
-- OpenCode V2 `0.0.0-next-17444` or a compatible release
+- OpenCode V2 `2.3.0` or a compatible release
 - An active OpenAI ChatGPT/Codex OAuth connection in OpenCode
 - A ChatGPT plan with Codex and image-generation access
 
@@ -17,9 +17,11 @@ method does not grant image access. Legacy Codex OAuth uses a different endpoint
 its image access still depends on the account. API-key generation is not currently
 implemented by this plugin.
 
-OpenCode's V2 plugin API is currently beta. This package pins the matching
-OpenCode SDK and Effect versions and will publish compatibility updates as the
-API changes.
+This package pins the OpenCode `2.3.0` SDK and matching Effect `4.1.0` packages.
+OpenCode supplies the host Effect runtime; plugins must use its supported module
+paths rather than loading another Effect release from their own dependencies.
+UUID generation uses `effect/crypto/SecureRandom`; the older `effect/Crypto`
+module is not provided by this OpenCode release.
 
 ## Install
 
@@ -39,8 +41,8 @@ Connect OpenAI through OpenCode if it is not already connected:
 /connect
 ```
 
-Select OpenAI and authenticate with ChatGPT/Codex OAuth. Restart OpenCode after
-installing or changing the package version.
+Select OpenAI and authenticate with ChatGPT/Codex OAuth. Configuration changes
+reload automatically; use `/reload` to force a reload.
 
 ## Use
 
@@ -71,6 +73,45 @@ content, allowing compatible agents and interfaces to inspect the result.
 Existing files are never overwritten; choose a new `outputPath` when a target
 already exists.
 
+## Claude Code
+
+Claude Code sessions can use the same tool. A bundled MCP server forwards each
+call to the plugin's `imagen.generate` RPC on the local OpenCode service, so
+OpenCode still resolves and refreshes the OpenAI connection. Credentials never
+leave OpenCode.
+
+The OpenCode plugin must be configured as described above. Build the MCP server
+and install the plugin from this repository's local marketplace:
+
+```sh
+bun run build:claude
+claude plugin marketplace add /absolute/path/to/opencode-imagen
+claude plugin install imagen@opencode-imagen --scope user
+```
+
+Run `/reload-plugins` in an open session. Claude then sees the
+`mcp__plugin_imagen_imagen__imagen` tool. It takes the inputs listed above.
+Relative `referencePaths` and `outputPath` resolve against the Claude Code
+project directory, and images default to `.opencode/generated-images/`. The
+result includes the image inline when it is under Claude's size limit.
+
+Claude Code installs a copy of the plugin. After changing `src/claude/`, rebuild
+and refresh that copy:
+
+```sh
+bun run build:claude
+claude plugin marketplace update opencode-imagen
+claude plugin update imagen@opencode-imagen
+```
+
+Changes to the shared generation code in `src/` also need `bun run build` and
+`/reload` in OpenCode, because the OpenCode service does the generation.
+
+The server runs `opencode api`, which starts the OpenCode service when needed.
+Set `IMAGEN_OPENCODE_BIN` to use a different executable, or
+`IMAGEN_OPENCODE_DIRECTORY` to call the RPC at a specific OpenCode location
+instead of the service default.
+
 ## How It Works
 
 1. The plugin asks OpenCode for the active `openai` connection.
@@ -78,8 +119,11 @@ already exists.
    storage directly.
 3. The plugin selects the public Responses endpoint for token-sharing OAuth or
    ChatGPT's Codex backend for legacy OAuth, using
-   `gpt-5.5` as the dispatcher and the native `image_generation` tool with
+   `gpt-6.1-sol` as the dispatcher and the native `image_generation` tool with
    `gpt-image-2.5-flare`.
+   GPT-5.5 retired from Codex with ChatGPT sign-in on October 14, 2026; see
+   [OpenAI's retirement notice](https://developers.openai.com/codex/models#gpt-55-retirement).
+   Dispatcher model IDs are wire IDs, not OpenCode's `-fast` aliases.
 4. Account selection uses OpenCode's credential metadata first, then optional
    token claims. Opaque or encrypted claims do not cause local authentication
    failures; the provider authenticates the token. Effect Schema decodes SSE events. Final
@@ -113,10 +157,8 @@ For local development, load the repository directly:
 }
 ```
 
-OpenCode `v0.0.0-beta-19157` requires configured local plugin paths to be
-directories and looks for `server` or `index` inside them. Use `dist`, which
-contains `index.js`; a direct file path is rejected, and the repository root
-is skipped because local directory discovery does not use package exports.
+Use `dist`, which contains the compiled `index.js` entrypoint. This is also the
+local plugin path verified with OpenCode `2.3.0`.
 Install dependencies and build the plugin first:
 
 ```sh
@@ -126,26 +168,40 @@ bun run check
 npm pack --dry-run
 ```
 
-After rebuilding, touch the watched configuration that contains the local
-plugin entry to trigger a reload without restarting the shared service:
+After rebuilding source changes, use `/reload` in OpenCode to reload the plugin
+without restarting the shared service. The CLI equivalent is:
 
 ```sh
-touch ~/.config/opencode/opencode.jsonc
+opencode api post /api/location/reload
 ```
 
-This hot reload was verified with the installed OpenCode V2 service. Changes
-affect subsequent model requests; an in-flight request retains its captured
-tool implementation. If an unwatched local dependency stays cached, restart
-the service with `opencode2 service restart` when active work has finished.
+Changes affect subsequent model requests; an in-flight request retains its
+captured tool implementation. Dependency upgrades can leave old `node_modules`
+imports cached even after a reload. If the log still names a removed import,
+restart the service with `opencode service restart` when active work has finished.
+This was necessary when upgrading from Effect `4.0.1` to `4.1.0`.
 
 Verify activation for the session's actual working directory:
 
 ```sh
-opencode2 api get '/api/plugin?location[directory]=/path/to/project'
+opencode api get '/api/plugin?location[directory]=/path/to/project'
 ```
 
 Look for `opencode-imagen` with `state.status` set to `active`. The `imagen`
 tool should then be available to agents in that location.
+
+With the plugin configured and reloaded, run the real-server smoke check:
+
+```sh
+bun run test:server
+IMAGEN_TEST_DIRECTORY=/path/to/project bun run test:server
+```
+
+This checks plugin activation through the installed OpenCode CLI, briefly waits
+for location initialization, and fails if the plugin is absent or failed.
+It does not generate images or resolve OAuth
+credentials. Unlike unit tests, it catches incompatibilities with the host's
+Effect runtime. The CLI may start the local service if it is not running.
 
 The completion gate runs strict TypeScript with the Effect language service,
 Oxlint with Effect-specific rules, Vitest, dprint, and the publish build.
@@ -158,6 +214,8 @@ Oxlint with Effect-specific rules, Vitest, dprint, and the publish build.
 - Image availability and usage limits depend on the connected ChatGPT account.
 - Browser galleries, batch generation, and slash commands are outside the
   initial scope.
+- Claude Code support depends on a running OpenCode service with this plugin
+  active, and is intended for local use.
 
 ## License
 

@@ -1,7 +1,8 @@
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
-import * as Encoding from 'effect/Encoding';
+import * as Base64Url from 'effect/encoding/Base64Url';
 import { pipe } from 'effect/Function';
+import { HttpClient, HttpClientRequest } from 'effect/http';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Redacted from 'effect/Redacted';
@@ -9,7 +10,6 @@ import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import * as SchemaIssue from 'effect/SchemaIssue';
 import * as Str from 'effect/String';
-import { HttpClient, HttpClientRequest } from 'effect/unstable/http';
 
 import {
 	CodexImageError,
@@ -20,6 +20,9 @@ import {
 	type ImageSize,
 	type ThinkingEffort
 } from './domain.js';
+
+/** Codex-compatible dispatcher; distinct from the image-generation model. */
+export const responseModel = 'gpt-6.1-sol';
 
 class CodexAuth extends Schema.Class<CodexAuth>('CodexAuth')({
 	chatgpt_account_id: Schema.OptionFromOptionalKey(Schema.NonEmptyString)
@@ -421,7 +424,7 @@ export const accountIdFromAccessToken = (
 	pipe(
 		Arr.get(Str.split('.')(Redacted.value(accessToken)), 1),
 		Option.flatMap((encoded) =>
-			Result.getSuccess(Encoding.decodeBase64UrlString(encoded))
+			Result.getSuccess(Base64Url.decodeString(encoded))
 		),
 		Option.flatMap(decodeClaimsJson),
 		Option.flatMap((claims) => claims['https://api.openai.com/auth']),

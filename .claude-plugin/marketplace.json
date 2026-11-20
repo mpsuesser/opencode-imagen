@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "opencode-imagen",
+  "description": "Local marketplace for the Claude Code imagen plugin",
+  "owner": { "name": "Marc Suesser" },
+  "plugins": [
+    {
+      "name": "imagen",
+      "source": "./claude",
+      "description": "GPT Image 2.5 Flare generation through the local OpenCode service",
+      "category": "productivity"
+    }
+  ]
+}

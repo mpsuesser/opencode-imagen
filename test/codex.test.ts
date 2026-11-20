@@ -1,22 +1,23 @@
 import { expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
-import * as Encoding from 'effect/Encoding';
+import * as Base64Url from 'effect/encoding/Base64Url';
+import { HttpClient, HttpClientResponse } from 'effect/http';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Redacted from 'effect/Redacted';
 import * as Schema from 'effect/Schema';
-import { HttpClient, HttpClientResponse } from 'effect/unstable/http';
 
 import {
 	accountIdFromAccessToken,
 	buildCodexRequest,
 	generateWithCodex,
 	inputText,
-	parseCodexImageResponse
+	parseCodexImageResponse,
+	responseModel
 } from '../src/codex.js';
 
 const token = (payload: string): Redacted.Redacted<string> =>
-	Redacted.make(`header.${Encoding.encodeBase64Url(payload)}.signature`);
+	Redacted.make(`header.${Base64Url.encode(payload)}.signature`);
 
 it('extracts the ChatGPT account ID from an OAuth token', () => {
 	const accountId = accountIdFromAccessToken(
@@ -155,7 +156,7 @@ const sampleRequest = {
 	accountId: Option.some('account-test'),
 	sessionId: 'session-test',
 	request: buildCodexRequest({
-		responseModel: 'gpt-5.5',
+		responseModel,
 		sessionId: 'session-test',
 		size: '1024x1024',
 		quality: 'max',
@@ -190,7 +191,7 @@ it.effect('sends Flare in the image tool and decodes the final HTTP SSE result',
 				const body = yield* Schema.decodeUnknownEffect(
 					Schema.fromJsonString(ImageToolRequest)
 				)(serialized).pipe(Effect.orDie);
-				expect(body.model).toBe('gpt-5.5');
+				expect(body.model).toBe('gpt-6.1-sol');
 				expect(body.tools).toEqual([{
 					model: 'gpt-image-2.5-flare',
 					quality: 'max'

@@ -1,7 +1,7 @@
 import * as Arr from 'effect/Array';
-import * as Crypto from 'effect/Crypto';
+import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
-import * as Encoding from 'effect/Encoding';
+import * as Base64 from 'effect/encoding/Base64';
 import * as FileSystem from 'effect/FileSystem';
 import { pipe } from 'effect/Function';
 import * as Match from 'effect/Match';
@@ -66,7 +66,7 @@ export const readReferenceImage = Effect.fn('ImageStore.readReference')(
 			)
 		);
 		return `data:${mimeTypeForReference(resolved)};base64,${
-			Encoding.encodeBase64(bytes)
+			Base64.encode(bytes)
 		}`;
 	}
 );
@@ -97,7 +97,7 @@ export const writeGeneratedImage = Effect.fn('ImageStore.writeGenerated')(
 	function* (outputPath: string, base64: string) {
 		const fs = yield* FileSystem.FileSystem;
 		const path = yield* Path.Path;
-		const bytes = yield* resultToEffect(Encoding.decodeBase64(base64)).pipe(
+		const bytes = yield* resultToEffect(Base64.decode(base64)).pipe(
 			Effect.mapError((cause) =>
 				new ImageWriteError({
 					path: outputPath,
@@ -136,7 +136,7 @@ const resultToEffect = <A, E>(result: Result.Result<A, E>) =>
 /** Produces a collision-resistant request identifier. */
 export const makeRequestId = Effect.fn('ImageStore.makeRequestId')(
 	function* () {
-		const crypto = yield* Crypto.Crypto;
-		return yield* crypto.randomUUIDv4;
+		const random = yield* SecureRandom.SecureRandom;
+		return yield* random.uuidV4();
 	}
 );

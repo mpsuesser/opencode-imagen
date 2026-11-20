@@ -40,7 +40,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "check": "bun run typecheck && bun run lint && bun run test && bun run format:check && bun run build",
+    "build:claude": "bun build src/claude/mcp.ts --target=bun --outfile claude/dist/mcp.js",
+    "check": "bun run typecheck && bun run lint && bun run test && bun run format:check && bun run build && bun run build:claude",
     "format": "dprint fmt",
     "format:check": "dprint check",
     "lefthook:install": "lefthook install",
@@ -48,31 +49,38 @@
     "prepare": "if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then lefthook install; fi",
     "prepublishOnly": "bun run check",
     "test": "vitest run",
+    "test:server": "bun run scripts/check-server.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit --checkers 1 -p tsconfig.json"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.0.0-beta.107",
-    "@opencode-ai/plugin": "0.0.0-beta-17595",
-    "@opencode-ai/schema": "0.0.0-beta-17595",
-    "effect": "4.0.0-beta.107"
+    "@effect/platform-bun": "4.1.0",
+    "@opencode/plugin": "2.3.0",
+    "@opencode/schema": "2.3.0"
+  },
+  "peerDependencies": {
+    "effect": "4.1.0"
   },
   "devDependencies": {
     "@effect/language-service": "0.87.2",
-    "@effect/platform-node": "4.0.0-beta.107",
-    "@effect/vitest": "4.0.0-beta.107",
+    "@effect/platform-node": "4.1.0",
+    "@effect/vitest": "4.1.0",
     "@foldkit/oxlint-plugin": "0.6.0",
     "@mpsuesser/oxlint-plugin-effect": "0.4.2",
     "@oxlint/plugins": "1.78.0",
     "@types/bun": "1.3.14",
     "dprint": "0.55.1",
+    "effect": "4.1.0",
     "lefthook": "2.1.9",
     "oxlint": "1.78.0",
     "typescript": "7.0.1-rc",
-    "vitest": "4.1.9"
+    "vitest": "5.0.3"
   },
   "engines": {
     "bun": ">=1.3.14"
+  },
+  "overrides": {
+    "@effect/platform-node-shared": "4.1.0"
   },
   "trustedDependencies": [
     "dprint",
